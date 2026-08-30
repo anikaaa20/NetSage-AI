@@ -1,0 +1,327 @@
+case_id,symptom,topology_note,show_output,expected_fault,osi_layer,concept,severity
+CASE-001,PC1 in Engineering (VLAN 10) cannot ping PC2 in Engineering (VLAN 10) connected to Switch2.,"PC1 (192.168.10.10/24) -> SW1 (Fa0/1 access vlan 10, Gi0/1 trunk) -> SW2 (Gi0/1 trunk, Fa0/2 access vlan 10) -> PC2 (192.168.10.20/24).","SW1# show interfaces trunk
+Port        Mode             Encapsulation  Status        Native vlan
+Gi0/1       on               802.1q         trunking      1
+
+Port        Vlans allowed on trunk
+Gi0/1       1-9,11-4094
+
+SW1# show vlan brief
+VLAN Name                             Status    Ports
+---- -------------------------------- --------- -------------------------------
+1    default                          active    Fa0/2, Fa0/3, Fa0/4
+10   Engineering                      active    Fa0/1
+",VLAN 10 is missing from the allowed VLAN list on trunk port Gi0/1 on SW1 (VLAN pruning/filter mismatch).,Data Link (Layer 2),VLAN,High
+CASE-002,Host PC-A cannot communicate with any host in VLAN 20 or reach the default gateway.,PC-A (192.168.20.15/24) connects to Access Switch SW-Floor1 port Fa0/5. Router R1 subinterface Gi0/0.20 is the default gateway.,"SW-Floor1# show mac address-table interface FastEthernet0/5
+          Mac Address Table
+-------------------------------------------
+Vlan    Mac Address       Type        Ports
+----    -----------       --------    -----
+1       0050.7966.6805    DYNAMIC     Fa0/5
+
+SW-Floor1# show interfaces FastEthernet0/5 switchport
+Name: Fa0/5
+Switchport: Enabled
+Administrative Mode: static access
+Operational Mode: static access
+Administrative Access VLAN: 1 (default)
+Operational Access VLAN: 1 (default)
+",Switch port Fa0/5 is assigned to default VLAN 1 instead of VLAN 20 (Finance).,Data Link (Layer 2),VLAN,Medium
+CASE-003,Inter-VLAN routing fails between VLAN 10 (Sales) and VLAN 30 (HR). Router subinterface does not route packets.,"Router-1 on-a-stick connected via Gi0/0 to Core Switch Gi0/1 (Trunk). Subinterface Gi0/0.10 for VLAN 10, Gi0/0.30 for VLAN 30.","Router-1# show running-config interface GigabitEthernet0/0.10
+Building configuration...
+interface GigabitEthernet0/0.10
+ ip address 192.168.10.1 255.255.255.0
+!
+Router-1# show running-config interface GigabitEthernet0/0.30
+Building configuration...
+interface GigabitEthernet0/0.30
+ encapsulation dot1Q 30
+ ip address 192.168.30.1 255.255.255.0
+",Subinterface GigabitEthernet0/0.10 is missing the 802.1Q encapsulation command ('encapsulation dot1Q 10').,Network (Layer 3),VLAN,High
+CASE-004,"CDP reports Native VLAN mismatch between SW-Core and SW-Access, causing spanning-tree port blocking.",SW-Core Gi0/1 connected to SW-Access Gi0/1 via trunk link.,"SW-Core# show interfaces GigabitEthernet0/1 trunk
+Port        Mode             Encapsulation  Status        Native vlan
+Gi0/1       desirable        802.1q         trunking      99
+
+SW-Access# show interfaces GigabitEthernet0/1 trunk
+Port        Mode             Encapsulation  Status        Native vlan
+Gi0/1       desirable        802.1q         trunking      1
+%CDP-4-NATIVE_VLAN_MISMATCH: Native VLAN mismatch discovered on GigabitEthernet0/1 (1), with SW-Core GigabitEthernet0/1 (99).
+",Native VLAN mismatch: SW-Core is configured for Native VLAN 99 while SW-Access is on default Native VLAN 1.,Data Link (Layer 2),VLAN,Medium
+CASE-005,Workstation PC-101 can ping local subnet devices but cannot access the Internet (8.8.8.8) or Corporate Server (10.0.0.50).,PC-101 (192.168.1.101/24) -> SW1 -> Router R1 (Gi0/0: 192.168.1.1/24) -> ISP / Server.,"PC-101> ipconfig
+FastEthernet0 Connection:
+   IP Address......................: 192.168.1.101
+   Subnet Mask.....................: 255.255.255.0
+   Default Gateway.................: 192.168.1.254
+
+R1# show ip interface brief
+Interface                  IP-Address      OK? Method Status                Protocol
+GigabitEthernet0/0         192.168.1.1     YES manual up                    up      
+GigabitEthernet0/1         203.0.113.2     YES manual up                    up      
+",Host PC-101 has an incorrect Default Gateway configured (192.168.1.254 instead of Router R1 IP 192.168.1.1).,Network (Layer 3),Default Gateway,High
+CASE-006,Server-01 cannot reply to clients from remote subnet 172.16.20.0/24; pings from local subnet succeed.,Server-01 (172.16.10.50) in DataCenter VLAN 10. Gateway Router GW-DC Gi0/0 has IP 172.16.10.1/24.,"Server-01> ipconfig
+FastEthernet0 Connection:
+   IP Address......................: 172.16.10.50
+   Subnet Mask.....................: 255.255.255.0
+   Default Gateway.................: 0.0.0.0
+
+GW-DC# show ip interface GigabitEthernet0/0
+GigabitEthernet0/0 is up, line protocol is up
+  Internet address is 172.16.10.1/24
+  Broadcast address is 255.255.255.255
+","Default Gateway is missing (configured as 0.0.0.0) on Server-01, preventing cross-subnet return packets.",Network (Layer 3),Default Gateway,High
+CASE-007,Clients in Branch Office lose internet whenever Router R1 fails over; HSRP virtual IP fails to respond.,"R1 (Active, 192.168.5.2) and R2 (Standby, 192.168.5.3) running HSRP Group 5 for clients on 192.168.5.0/24.","R1# show standby brief
+                     P indicates configured to preempt.
+                     |
+Interface   Grp  Pri P State   Active          Standby         Virtual IP
+Gi0/0       5    110 P Active  local           192.168.5.3     192.168.5.1     
+
+R2# show standby brief
+                     P indicates configured to preempt.
+                     |
+Interface   Grp  Pri P State   Active          Standby         Virtual IP
+Gi0/0       5    100   Speak   unknown         local           192.168.5.254   
+",HSRP Virtual IP mismatch in Group 5: R1 is configured with 192.168.5.1 while R2 is configured with 192.168.5.254.,Network (Layer 3),Default Gateway,Critical
+CASE-008,Admin PC (10.10.10.25/28) cannot ping router gateway 10.10.10.1; ARP request is never answered.,Host configured with /28 subnet mask; Router Gi0/0 configured with /28 (10.10.10.1/28).,"Admin-PC> ipconfig
+FastEthernet0 Connection:
+   IP Address......................: 10.10.10.25
+   Subnet Mask.....................: 255.255.255.240
+   Default Gateway.................: 10.10.10.1
+
+Router# show ip interface GigabitEthernet0/0
+GigabitEthernet0/0 is up, line protocol is up
+  Internet address is 10.10.10.1/28
+",Subnet mask /28 (255.255.255.240) creates subnet range 10.10.10.16 - 10.10.10.31; Gateway 10.10.10.1 is in a different subnet (10.10.10.0/28).,Network (Layer 3),Default Gateway,Critical
+CASE-009,Branch PCs fail to receive IP addresses automatically and fall back to 169.254.x.x (APIPA).,Branch PCs (VLAN 10) -> SW-Branch -> Router-Branch (Gi0/0: 192.168.10.1) -> WAN -> Central DHCP Server (10.1.1.50).,"Router-Branch# show running-config interface GigabitEthernet0/0
+Building configuration...
+interface GigabitEthernet0/0
+ ip address 192.168.10.1 255.255.255.0
+ duplex auto
+ speed auto
+!
+Router-Branch# show ip interface GigabitEthernet0/0 | include Helper
+  Helper address is not set
+",Missing 'ip helper-address 10.1.1.50' command on router interface GigabitEthernet0/0 to relay DHCP broadcast requests to remote DHCP server.,Network (Layer 3),DHCP,High
+CASE-010,New laptops joining Floor 2 wireless network fail to get IP address; existing laptops continue to work.,Router R-DHCP acts as local DHCP server for pool FLOOR2_POOL (192.168.2.0/24).,"R-DHCP# show ip dhcp pool FLOOR2_POOL
+Pool FLOOR2_POOL :
+ Utilization mark (high/low)    : 100 / 0
+ Subnet size (lines/total)      : 1 / 10
+ Total addresses                : 10
+ Leased addresses               : 10
+ Excluded addresses             : 0
+ Pending event                  : none
+
+R-DHCP# show ip dhcp conflict
+IP address        Detection method   Detection time
+No conflicts found
+","DHCP scope pool exhaustion: Total addresses configured in pool is only 10, all of which are actively leased.",Application (Layer 7),DHCP,Medium
+CASE-011,IP conflict detected on Router R1 gateway address (192.168.1.1); router console prints duplicate IP error.,Router R1 provides DHCP to LAN 192.168.1.0/24. Router IP is 192.168.1.1.,"R1# show running-config | section dhcp
+ip dhcp pool LAN_POOL
+ network 192.168.1.0 255.255.255.0
+ default-router 192.168.1.1
+ dns-server 8.8.8.8
+!
+R1# show ip dhcp conflict
+IP address        Detection method   Detection time
+192.168.1.1       Gratuitous ARP     Aug 29 2026 10:14 AM
+","Router interface IP 192.168.1.1 was not excluded from the DHCP pool via 'ip dhcp excluded-address 192.168.1.1', causing DHCP server to assign it to a client.",Network (Layer 3),DHCP,Critical
+CASE-012,DHCP client gets an IP address 192.168.30.55 but gets subnet mask 255.255.255.0 while the default router is configured on /23.,Router R1 serves DHCP for 192.168.30.0/23 subnet.,"R1# show ip interface GigabitEthernet0/0
+GigabitEthernet0/0 is up, line protocol is up
+  Internet address is 192.168.30.1/23
+
+R1# show running-config | section dhcp
+ip dhcp pool LAB_POOL
+ network 192.168.30.0 255.255.255.0
+ default-router 192.168.30.1
+","DHCP pool network statement has incorrect mask 255.255.255.0 (/24) instead of 255.255.254.0 (/23), splitting the broadcast domain.",Network (Layer 3),DHCP,Medium
+CASE-013,User can browse internal portal by IP http://10.20.30.100 but cannot access http://intranet.cisco.lab by domain name.,Host PC-Client (192.168.1.50) -> Gateway (192.168.1.1) -> DNS Server (10.20.30.10).,"PC-Client> nslookup intranet.cisco.lab
+*** Can't find intranet.cisco.lab: No response from server
+
+PC-Client> ipconfig /all
+FastEthernet0 Connection:
+   IP Address......................: 192.168.1.50
+   Subnet Mask.....................: 255.255.255.0
+   Default Gateway.................: 192.168.1.1
+   DNS Servers.....................: 10.20.30.99
+",Client is configured with wrong DNS server IP address (10.20.30.99 instead of active DNS server 10.20.30.10).,Application (Layer 7),DNS,Medium
+CASE-014,Router R1 fails to resolve hostnames like 'ping fileserver.corp' directly from Cisco CLI.,Router R1 connects to Core network with DNS server at 172.16.1.10.,"R1# ping fileserver.corp
+Translating ""fileserver.corp""...domain server (255.255.255.255)
+% Unrecognized host or address, or protocol not running.
+
+R1# show running-config | include name-server
+R1# 
+",Domain name resolution server is missing on Router R1 ('ip name-server 172.16.1.10' is not configured).,Application (Layer 7),DNS,Low
+CASE-015,"DNS queries to external domains (e.g. google.com) time out from LAN clients, while internal name resolution works.",Internal DNS Server (192.168.10.5) is supposed to forward external DNS queries to ISP DNS (203.0.113.53).,"Router-GW# show ip access-lists 105
+Extended IP access list 105
+    10 permit tcp 192.168.10.0 0.0.0.255 any eq www
+    20 permit tcp 192.168.10.0 0.0.0.255 any eq 443
+    30 deny ip any any (1420 matches)
+","Outbound ACL 105 on Gateway blocks UDP/TCP port 53 (DNS), preventing DNS forwarder queries from reaching public servers.",Transport (Layer 4),DNS,High
+CASE-016,DNS lookup for internal server app.cisco.local returns old decommissioned IP address 10.0.0.12 instead of 10.0.0.88.,Cisco Packet Tracer DNS Server service running on Server-DNS (10.0.0.2).,"Client> nslookup app.cisco.local
+Server: Server-DNS
+Address: 10.0.0.2
+
+Name: app.cisco.local
+Address: 10.0.0.12
+",Stale or incorrect DNS 'A' record on DNS server pointing to outdated IP address 10.0.0.12.,Application (Layer 7),DNS,Medium
+CASE-017,OSPF neighbor adjacency stuck in INIT/2-WAY state between Router R1 and Router R2 over link 10.0.12.0/30.,R1 Gi0/1 (10.0.12.1/30) <-> R2 Gi0/1 (10.0.12.2/30) in OSPF Area 0.,"R1# show ip ospf neighbor
+Neighbor ID     Pri   State           Dead Time   Address         Interface
+2.2.2.2           1   INIT/DROTHER    00:00:33    10.0.12.2       GigabitEthernet0/1
+
+R1# show ip ospf interface GigabitEthernet0/1
+GigabitEthernet0/1 is up, line protocol is up
+  Internet Address 10.0.12.1/30, Area 0
+  Timer intervals configured, Hello 10, Dead 40, Wait 40, Retransmit 5
+
+R2# show ip ospf interface GigabitEthernet0/1
+GigabitEthernet0/1 is up, line protocol is up
+  Internet Address 10.0.12.2/30, Area 0
+  Timer intervals configured, Hello 20, Dead 80, Wait 80, Retransmit 5
+",OSPF Hello/Dead timer mismatch on GigabitEthernet0/1 (R1 has 10/40s while R2 has 20/80s).,Network (Layer 3),Routing,Critical
+CASE-018,Branch LAN (192.168.50.0/24) cannot reach Headquarters LAN (10.10.10.0/24); router drops packets.,Branch Router BR-R1 connected to HQ Router HQ-R1 via Serial 0/0/0 (172.16.0.0/30).,"BR-R1# show ip route
+Codes: C - connected, S - static, R - RIP, M - mobile, B - BGP
+Gateway of last resort is not set
+
+      172.16.0.0/30 is subnetted, 1 subnets
+C        172.16.0.0 is directly connected, Serial0/0/0
+C     192.168.50.0/24 is directly connected, GigabitEthernet0/0
+
+BR-R1# show running-config | include ip route
+ip route 10.10.10.0 255.255.255.0 172.16.0.6
+",Static route on BR-R1 points to unreachable next-hop IP 172.16.0.6 (HQ-R1 actual serial interface IP is 172.16.0.2).,Network (Layer 3),Routing,High
+CASE-019,HQ Router is not learning routes from Branch Router via RIPv2; subnets are summarized incorrectly.,HQ-R1 and BR-R1 running RIP routing protocol.,"HQ-R1# show running-config | section router rip
+router rip
+ version 2
+ network 10.0.0.0
+ network 172.16.0.0
+!
+BR-R1# show running-config | section router rip
+router rip
+ version 2
+ network 192.168.1.0
+ network 172.16.0.0
+ auto-summary
+","RIP auto-summary is enabled on BR-R1, causing discontinuous classful route summarization.",Network (Layer 3),Routing,Medium
+CASE-020,All internal hosts cannot access external public IP 203.0.113.100; router has no path.,"Edge Router Edge-R1 connected to ISP Router via Gi0/0 (198.51.100.2/30, ISP is 198.51.100.1).","Edge-R1# show ip route
+Gateway of last resort is not set
+
+      192.168.10.0/24 is subnetted, 1 subnets
+C        192.168.10.0 is directly connected, GigabitEthernet0/1
+      198.51.100.0/30 is subnetted, 1 subnets
+C        198.51.100.0 is directly connected, GigabitEthernet0/0
+",Missing default gateway/route of last resort ('ip route 0.0.0.0 0.0.0.0 198.51.100.1') on Edge-R1.,Network (Layer 3),Routing,High
+CASE-021,Finance PC (192.168.20.5) cannot access Web Server (10.1.1.10:80); connection rejected.,Router R1 filters traffic between VLAN 20 (Gi0/0.20) and Server LAN (Gi0/1).,"R1# show ip access-lists 101
+Extended IP access list 101
+    10 permit tcp 192.168.20.0 0.0.0.255 host 10.1.1.10 eq 443
+    20 deny ip any any (528 matches)
+
+R1# show ip interface GigabitEthernet0/0.20 | include access list
+  Inbound  access list is 101
+  Outbound access list is not set
+","ACL 101 only permits HTTPS (port 443) and lacks a permit rule for HTTP (port 80), causing traffic to hit implicit deny rule 20.",Network (Layer 3),ACL,High
+CASE-022,All outbound internet traffic from subnet 172.16.10.0/24 is blocked unexpectedly after applying security ACL.,Gateway Router Border-GW with ACL 10 applied on interface Gi0/0 outbound.,"Border-GW# show ip access-lists 10
+Standard IP access list 10
+    10 permit 172.16.10.0, wildcard bits 255.255.255.0
+    20 deny any (894 matches)
+",Incorrect wildcard mask used in ACL 10: '255.255.255.0' was configured instead of inverse mask '0.0.0.255'.,Network (Layer 3),ACL,Critical
+CASE-023,Admin workstation cannot SSH into Core Switch; session gets immediately dropped.,Admin PC 10.0.0.50 connecting to VTY lines of Switch SW-Core.,"SW-Core# show running-config | section line vty
+line vty 0 4
+ access-class 23 in
+ transport input ssh
+ login local
+!
+SW-Core# show ip access-lists 23
+Standard IP access list 23
+    10 permit 10.0.0.10
+    20 permit 10.0.0.20
+",Standard ACL 23 applied to VTY lines does not permit Admin Workstation IP address 10.0.0.50.,Network (Layer 3),ACL,High
+CASE-024,"Ping from PC1 to Server fails, but HTTP traffic works fine; technician cannot verify connectivity using ICMP.",Firewall Router FW-1 between Users and DMZ.,"FW-1# show ip access-lists DMZ_IN
+Extended IP access list DMZ_IN
+    10 permit tcp 192.168.1.0 0.0.0.255 host 192.168.100.10 eq www
+    20 permit tcp 192.168.1.0 0.0.0.255 host 192.168.100.10 eq 443
+    30 deny ip any any (312 matches)
+","ACL DMZ_IN permits TCP 80/443 but denies ICMP (echo request/reply), causing ping tests to fail despite web service working.",Network (Layer 3),ACL,Low
+CASE-025,Internal LAN hosts (192.168.1.0/24) cannot browse the public Internet; NAT translations table is empty.,Router R1 connects LAN on Gi0/0 and ISP on Gi0/1 (203.0.113.1/30).,"R1# show ip nat translations
+(empty)
+
+R1# show running-config interface GigabitEthernet0/0
+interface GigabitEthernet0/0
+ ip address 192.168.1.1 255.255.255.0
+ ip nat inside
+!
+R1# show running-config interface GigabitEthernet0/1
+interface GigabitEthernet0/1
+ ip address 203.0.113.1 255.255.255.252
+!
+R1# show running-config | include ip nat inside source
+ip nat inside source list 1 interface GigabitEthernet0/1 overload
+",Interface GigabitEthernet0/1 (WAN/outside interface) is missing the 'ip nat outside' configuration command.,Network (Layer 3),NAT,Critical
+CASE-026,Only one internal user can access the internet at a time; other users get connection refused.,Router R1 configured for NAT overload / PAT for 192.168.10.0/24.,"R1# show running-config | include ip nat
+ip nat pool PUBLIC_POOL 203.0.113.10 203.0.113.10 netmask 255.255.255.252
+ip nat inside source list 1 pool PUBLIC_POOL
+!
+R1# show ip access-lists 1
+Standard IP access list 1
+    10 permit 192.168.10.0 0.0.0.255
+","Missing 'overload' keyword in the NAT translation rule ('ip nat inside source list 1 pool PUBLIC_POOL overload'), causing dynamic 1-to-1 NAT instead of PAT.",Network (Layer 3),NAT,High
+CASE-027,New subnet 192.168.20.0/24 cannot access Internet through NAT; existing subnet 192.168.10.0/24 works fine.,Multi-subnet enterprise router performing PAT to ISP.,"R-NAT# show ip access-lists NAT_ACL
+Standard IP access list NAT_ACL
+    10 permit 192.168.10.0 0.0.0.255 (4982 matches)
+
+R-NAT# show running-config | include ip nat inside source
+ip nat inside source list NAT_ACL interface Serial0/0/0 overload
+",Standard ACL NAT_ACL does not permit the new subnet 192.168.20.0/24 (missing permit statement).,Network (Layer 3),NAT,Medium
+CASE-028,External public clients cannot access internal web server at 192.168.1.80 via public IP 203.0.113.50:80.,Static NAT Port Forwarding configured on Edge Router.,"Edge# show ip nat translations
+Pro Inside global      Inside local       Outside local      Outside global
+tcp 203.0.113.50:8080  192.168.1.80:80    ---                ---
+
+Edge# show running-config | include ip nat inside source static
+ip nat inside source static tcp 192.168.1.80 80 203.0.113.50 8080 extendable
+",Static NAT port mapping mapped external port 8080 instead of standard HTTP port 80 (port mismatch).,Transport (Layer 4),NAT,Medium
+CASE-029,Wireless clients connecting to 'Corporate-WiFi' fail to associate and prompt for password again.,Cisco Wireless LAN Controller (WLC 2504) and Lightweight AP-1 connected to Switch Gi0/5.,"WLC-2504# show wlan 1
+WLAN Identifier.................................. 1
+Profile Name..................................... Corp_SSID
+Network Name (SSID).............................. Corporate-WiFi
+Status........................................... Enabled
+Security:
+   802.11 Authentication:....................... Open
+   WPA/WPA2:..................................... Enabled
+   WPA2 Encryption:.............................. AES
+   Auth Key Management:.......................... PSK
+   Pre-shared Key Format:........................ ASCII (Cisco@2026!)
+
+Laptop-Client WiFi Profile:
+   SSID: Corporate-WiFi
+   Security: WPA2-Personal (AES)
+   Key: Cisco@2025!
+",WPA2 Pre-Shared Key (PSK) password mismatch on client laptop (Cisco@2025! vs Cisco@2026! configured on WLC).,Data Link (Layer 2),Wireless,High
+CASE-030,Clients associating to Guest-WiFi SSID cannot obtain DHCP IP address; SSID is mapped to VLAN 50.,Access Point AP-1 connected to Switch SW-1 port Fa0/12. VLAN 50 is Guest VLAN.,"SW-1# show interfaces FastEthernet0/12 switchport
+Name: Fa0/12
+Switchport: Enabled
+Administrative Mode: static access
+Operational Mode: static access
+Administrative Access VLAN: 1 (default)
+Operational Access VLAN: 1 (default)
+
+AP-1# show interfaces
+Interface GigabitEthernet0:
+  SSID Guest-WiFi mapped to VLAN 50
+",Switch port Fa0/12 connected to AP-1 is configured as an Access port in VLAN 1 instead of a Trunk port carrying VLAN 50.,Data Link (Layer 2),Wireless,High
+CASE-031,"Home Office Linksys Router WiFi works locally, but connected wireless devices cannot ping 8.8.8.8.",Wireless Router WRT300N connected via Internet port to Cable Modem.,"WRT300N Status Page:
+Internet Connection Type: Automatic Configuration - DHCP
+IP Address: 0.0.0.0
+Subnet Mask: 0.0.0.0
+Default Gateway: 0.0.0.0
+DNS 1: 0.0.0.0
+
+LAN Status:
+IP Address: 192.168.0.1
+Subnet Mask: 255.255.255.0
+DHCP Server: Enabled (192.168.0.100 - 192.168.0.149)
+",Wireless router's WAN/Internet interface did not obtain an IP address from the ISP Modem (WAN link unassigned or disconnected).,Network (Layer 3),Wireless,High
+CASE-032,Smartphones connected to IoT-WiFi cannot communicate with IoT Smart Hub (192.168.40.10) on the same SSID.,Standalone Cisco AP with IoT-WiFi SSID configured.,"AP-LivingRoom# show dot11 ssid IoT-WiFi
+SSID: IoT-WiFi
+VLAN: 40
+Client-to-Client Isolation: ENABLED
+Max Associations: 32
+Security: WPA2-PSK
+","Client-to-Client Isolation (Station Isolation) is enabled on SSID IoT-WiFi, preventing wireless devices on the same SSID from communicating with each other.",Data Link (Layer 2),Wireless,Medium

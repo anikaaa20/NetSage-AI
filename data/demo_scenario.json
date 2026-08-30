@@ -1,0 +1,86 @@
+{
+  "scenario_title": "PC Gets DHCP IP Address But Cannot Reach Corporate Server",
+  "scenario_id": "DEMO-SCENARIO-01",
+  "symptom": "Host PC-1 receives an IP address (192.168.1.15) and subnet mask from the DHCP server, but cannot ping or browse the corporate server at 10.0.0.10. Pings to local subnet hosts succeed, but all inter-network traffic times out.",
+  "topology_notes": "Topology Architecture:\n\u2022 PC-1 (FastEthernet0) -> Switch SW1 (Fa0/2)\n\u2022 Switch SW1 (Fa0/1) -> Router R1 (Gi0/0 - Gateway LAN: 192.168.1.1/24)\n\u2022 Router R1 (Gi0/1 - Server LAN: 10.0.0.1/24) -> Corporate Server (10.0.0.10/24)\n\u2022 DHCP Server running on Router R1 serving pool 'CORP_LAN' (192.168.1.0/24).",
+  "show_output": "PC-1> ipconfig /all\nFastEthernet0 Connection:\n   Connection-specific DNS Suffix..: \n   Physical Address................: 0001.9688.11AA\n   Link-local IPv6 Address.........: FE80::201:96FF:FE88:11AA\n   IPv4 Address....................: 192.168.1.15\n   Subnet Mask.....................: 255.255.255.0\n   Default Gateway.................: 192.168.1.254\n   DHCP Server.....................: 192.168.1.1\n   DNS Servers.....................: 10.0.0.10\n\nPC-1> ping 10.0.0.10\nPinging 10.0.0.10 with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\nPing statistics for 10.0.0.10:\n    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)\n\nR1# show ip interface brief\nInterface                  IP-Address      OK? Method Status                Protocol\nGigabitEthernet0/0         192.168.1.1     YES manual up                    up      \nGigabitEthernet0/1         10.0.0.1        YES manual up                    up      \nSerial0/0/0                unassigned      YES unset  administratively down down    \n\nR1# show running-config | section dhcp\nip dhcp excluded-address 192.168.1.1 192.168.1.10\nip dhcp pool CORP_LAN\n network 192.168.1.0 255.255.255.0\n default-router 192.168.1.254\n dns-server 10.0.0.10\n!\n",
+  "expected_ai_diagnosis": {
+    "root_cause": "The DHCP pool 'CORP_LAN' on Router R1 is configured with an invalid default-router IP (192.168.1.254). The actual gateway interface (Gi0/0) is configured with IP 192.168.1.1. As a result, PC-1 forwards remote traffic to a non-existent gateway.",
+    "confidence": 0.98,
+    "evidence": "R1 DHCP config specifies 'default-router 192.168.1.254', while R1 show ip interface brief shows GigabitEthernet0/0 is '192.168.1.1'.",
+    "osi_layer": "Network (Layer 3)",
+    "next_command": "show running-config | section dhcp",
+    "fix_steps": [
+      "R1# configure terminal",
+      "R1(config)# ip dhcp pool CORP_LAN",
+      "R1(config-dhcp)# default-router 192.168.1.1",
+      "R1(config-dhcp)# end",
+      "On PC-1: ipconfig /renew",
+      "Verify: ping 10.0.0.10"
+    ]
+  },
+  "packet_tracer_lab_guide": {
+    "lab_name": "NetSage AI Demo Lab - DHCP Default Gateway Typo",
+    "devices_needed": [
+      "1x Cisco 2911 or 4321 Router (R1)",
+      "1x Cisco 2960 Switch (SW1)",
+      "1x Generic PC (PC-1)",
+      "1x Generic Server (Server-01)"
+    ],
+    "cabling_steps": [
+      "Connect PC-1 (FastEthernet0) to SW1 (FastEthernet0/2) using Copper Straight-Through cable.",
+      "Connect SW1 (FastEthernet0/1) to R1 (GigabitEthernet0/0) using Copper Straight-Through cable.",
+      "Connect R1 (GigabitEthernet0/1) to Server-01 (FastEthernet0) using Copper Straight-Through cable."
+    ],
+    "router_r1_initial_config": [
+      "enable",
+      "configure terminal",
+      "hostname R1",
+      "interface GigabitEthernet0/0",
+      " ip address 192.168.1.1 255.255.255.0",
+      " no shutdown",
+      "exit",
+      "interface GigabitEthernet0/1",
+      " ip address 10.0.0.1 255.255.255.0",
+      " no shutdown",
+      "exit",
+      "ip dhcp excluded-address 192.168.1.1 192.168.1.10",
+      "ip dhcp pool CORP_LAN",
+      " network 192.168.1.0 255.255.255.0",
+      " default-router 192.168.1.254",
+      " dns-server 10.0.0.10",
+      "exit",
+      "end",
+      "write memory"
+    ],
+    "server_config": {
+      "ip": "10.0.0.10",
+      "subnet_mask": "255.255.255.0",
+      "default_gateway": "10.0.0.1",
+      "services": "HTTP/HTTPS Enabled in Packet Tracer Services tab"
+    },
+    "pc_config": {
+      "mode": "DHCP (Toggle from Static to DHCP in Desktop -> IP Configuration)"
+    },
+    "fault_reproduction_test": [
+      "Open PC-1 Desktop -> Command Prompt",
+      "Run: ipconfig",
+      "Notice: Default Gateway is 192.168.1.254",
+      "Run: ping 10.0.0.10 -> Observe 'Request timed out' (100% Packet Loss)"
+    ],
+    "remediation_commands": [
+      "R1# configure terminal",
+      "R1(config)# ip dhcp pool CORP_LAN",
+      "R1(config-dhcp)# default-router 192.168.1.1",
+      "R1(config-dhcp)# end",
+      "R1# write memory"
+    ],
+    "verification_steps": [
+      "On PC-1 Command Prompt:",
+      "PC-1> ipconfig /release",
+      "PC-1> ipconfig /renew",
+      "PC-1> ping 10.0.0.10 -> Reply from 10.0.0.10: bytes=32 time<1ms TTL=127 (Success!)",
+      "Open PC-1 Web Browser -> http://10.0.0.10 -> Cisco Packet Tracer Welcome Page loads."
+    ]
+  }
+}
